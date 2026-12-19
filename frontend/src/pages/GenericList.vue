@@ -367,6 +367,7 @@ import { sessionStore } from '@/stores/session'
 import { call, toast, usePageMeta } from 'frappe-ui'
 import { computed, nextTick, reactive, ref, watch, watchEffect } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { rememberLeadList } from '@/composables/leadCalling'
 
 const props = defineProps({
   // a generic route names the doctype by its slug; a moved built-in page's route by name
@@ -612,6 +613,9 @@ function countAll() {
 // a record opened from here comes back to the same rows, scrolled as they were
 onBeforeRouteLeave((to) => {
   const isOwnRecord = getRouteRecord(to)?.doctype === doctype
+  if (doctype === 'CRM Lead' && isOwnRecord) {
+    rememberLeadList(view.getParams(), route.fullPath)
+  }
   const viewport = listView.value?.viewportElement
   view.saveScrollTop(isOwnRecord && viewport ? viewport.scrollTop : null)
 })

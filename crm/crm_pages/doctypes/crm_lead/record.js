@@ -15,6 +15,11 @@ import { useCrmOnboarding } from '@/composables/onboarding'
 import { sessionStore } from '@/stores/session'
 import { statusesStore } from '@/stores/statuses'
 import { useTelemetry } from '@framework/ui/telemetry'
+import { markRaw } from 'vue'
+import LeadCallAction from '@/components/LeadCallAction.vue'
+import { prepareNextLead, nextLeadRoute } from '@/composables/leadCalling'
+import router from '@/router'
+import { getDoctypeRoute } from '@/utils/doctypeRoutes'
 
 // Activity first, then Emails and Details
 const TAB_ORDER = [
@@ -44,14 +49,23 @@ function isConvertBlocked(page) {
   return isLost(LEAD, page.doc.status)
 }
 
-// the convert opens the deal it made; a lead's first convert is an onboarding step
-function afterConvert(page, deal) {
+// Keep the caller in the lead workflow after a successful conversion.
+async function afterConvert(page, deal) {
   const { user } = sessionStore()
   useCrmOnboarding().completeStep('convert_lead_to_deal', () => {
     localStorage.setItem('firstDeal' + user, deal)
   })
   useTelemetry().capture('convert_lead_to_deal')
-  page.open('CRM Deal', deal)
+  try {
+    const query = { ...router.currentRoute.value.query }
+    const target = await nextLeadRoute(page.call, (name) => ({
+      ...getDoctypeRoute('CRM Lead', name), query,
+    }))
+    await router.push(target)
+  } catch {
+    page.toast.info(__('Lead converted. Open Leads to continue.'))
+    await router.push(getDoctypeRoute('CRM Lead'))
+  }
 }
 
 async function openConvertedDeal(page) {
@@ -69,6 +83,10 @@ export default {
     loadConvertLayout()
   },
   header: {
+    phone_call: {
+      component: markRaw(LeadCallAction),
+      hidden: (page) => page.isNew,
+    },
     enrich: {
       component: EnrichAction,
       commands: getEnrichCommands,
@@ -91,7 +109,10 @@ export default {
         existing: ['organization', 'contact'],
       },
       defaults: (page) => getDealValuesFromLead(page.doc),
-      beforeRun: (page, values) => runOldConvertHook(page.doc, values),
+      beforeRun: async (page, values) => {
+        await runOldConvertHook(page.doc, values)
+        await prepareNextLead(page.doc.name, page.call)
+      },
       run: 'crm.api.lead.convert_to_deal',
       args: (page, { organization, contact, ...deal }) => ({
         lead: page.doc.name,
